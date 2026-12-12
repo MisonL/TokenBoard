@@ -359,7 +359,9 @@ function mergeConfigPatch(current, patch) {
   return rootConfigFromProfile({ ...current, ...definedPatch, activeServer, servers }, activeProfile)
 }
 
-function hasActiveServerProfile(config) {
+// Exported so setup's preflight judges the legacy-root projection with the
+// exact predicate the profile write uses (serverProfilesWithLegacyRoot).
+export function hasActiveServerProfile(config) {
   if (!config || typeof config !== 'object') return false
   if (!config.activeServer || !config.servers || typeof config.servers !== 'object') return false
   return Boolean(config.servers[config.activeServer] && typeof config.servers[config.activeServer] === 'object')

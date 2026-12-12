@@ -604,6 +604,54 @@ test('every setup CLI case skips the install phases', () => {
   }
 })
 
+// The preflight judges the legacy projection with the same predicate the
+// profile write uses (hasActiveServerProfile): a dangling activeServer with no
+// servers map is not a server-shaped config, so the root projection still
+// decides — and the gate still fires before pairing.
+test('setup treats a dangling activeServer as the legacy root projection', async () => {
+  const directory = mkdtempSync(join(tmpdir(), 'tokenboard-setup-dangling-active-'))
+  let requests = 0
+  const server = createServer((request, response) => {
+    requests += 1
+    response.setHeader('content-type', 'application/json')
+    response.end('{}')
+  })
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
+  const { port } = server.address()
+  const origin = `http://127.0.0.1:${port}`
+  try {
+    const configPath = join(directory, 'config.json')
+    const fixture = JSON.stringify({
+      activeServer: origin,
+      endpoint: `${origin}/api/v1/ingest`,
+      uploadToken: 'legacy-token',
+      clientType: 'git',
+      timezone: 'UTC'
+    })
+    writeFileSync(configPath, fixture)
+    const result = await runSetupCli(
+      [
+        '--base-url',
+        origin,
+        '--pairing-code',
+        'tb_pair_dangling_active',
+        '--skip-collector',
+        '--skip-schedule',
+        '--skip-initial-sync',
+        '--skip-hook'
+      ],
+      { PATH: process.env.PATH, TOKENBOARD_CONFIG_DIR: directory }
+    )
+    assert.equal(result.status, 1)
+    assert.match(result.stderr, /recorded clientType/)
+    assert.equal(requests, 0)
+    assert.equal(readFileSync(configPath, 'utf8'), fixture)
+  } finally {
+    server.close()
+    rmSync(directory, { recursive: true, force: true })
+  }
+})
+
 // A legacy root-only config (endpoint and credentials at the root, no servers
 // map) is projected onto its own origin by the profile write, so its root-level
 // clientType "git" must be judged by the pre-pairing gate too — otherwise setup

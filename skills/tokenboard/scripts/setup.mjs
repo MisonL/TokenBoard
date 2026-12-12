@@ -5,6 +5,7 @@ import { hostname, platform } from 'node:os'
 import {
   configDir,
   configPath,
+  hasActiveServerProfile,
   parseArgs,
   readConfig,
   readPackageManager,
@@ -279,7 +280,7 @@ const installFlags = {
 function savedTargetProfile(config, serverOrigin) {
   const saved = config?.servers?.[serverOrigin]
   if (saved && typeof saved === 'object') return saved
-  if (config?.activeServer || config?.servers || !config?.endpoint) return {}
+  if (hasActiveServerProfile(config) || !config?.endpoint) return {}
   let legacyOrigin = null
   try {
     legacyOrigin = serverOriginFromEndpoint(config.endpoint)
