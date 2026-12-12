@@ -604,6 +604,153 @@ test('every setup CLI case skips the install phases', () => {
   }
 })
 
+// The pairing response can redirect to a different origin (a custom domain);
+// if that origin's recorded profile is a retired checkout, setup must refuse
+// before writing instead of reporting success and failing later in install.
+test('setup refuses a paired origin whose recorded profile is git', async () => {
+  const directory = mkdtempSync(join(tmpdir(), 'tokenboard-setup-paired-origin-git-'))
+  let requests = 0
+  const server = createServer((request, response) => {
+    requests += 1
+    response.setHeader('content-type', 'application/json')
+    response.end(
+      JSON.stringify({
+        endpoint: `${otherOrigin}/api/v1/ingest`,
+        uploadToken: 'new-token',
+        deviceId: 'dev',
+        installationId: 'inst',
+        timezone: 'UTC'
+      })
+    )
+  })
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
+  const { port } = server.address()
+  const origin = `http://127.0.0.1:${port}`
+  const otherOrigin = 'https://other.example'
+  try {
+    const configPath = join(directory, 'config.json')
+    const fixture = JSON.stringify({
+      activeServer: origin,
+      servers: {
+        [origin]: { endpoint: `${origin}/api/v1/ingest`, clientType: 'binary' },
+        [otherOrigin]: { endpoint: `${otherOrigin}/api/v1/ingest`, clientType: 'git' }
+      }
+    })
+    writeFileSync(configPath, fixture)
+    const result = await runSetupCli(
+      [
+        '--base-url',
+        origin,
+        '--pairing-code',
+        'tb_pair_paired_origin',
+        '--skip-collector',
+        '--skip-schedule',
+        '--skip-initial-sync',
+        '--skip-hook'
+      ],
+      { PATH: process.env.PATH, TOKENBOARD_CONFIG_DIR: directory }
+    )
+    assert.equal(result.status, 1)
+    assert.match(result.stderr, /retired in v0\.6\.0/)
+    assert.match(result.stderr, /recorded clientType/)
+    assert.equal(requests, 1)
+    assert.equal(readFileSync(configPath, 'utf8'), fixture)
+  } finally {
+    server.close()
+    rmSync(directory, { recursive: true, force: true })
+  }
+})
+
+// A config document that is not a plain object (a literal null, a scalar) is
+// treated as absent: pairing a fresh profile over it works, with no TypeError.
+test('setup treats a null config document as an empty config', async () => {
+  const directory = mkdtempSync(join(tmpdir(), 'tokenboard-setup-null-config-'))
+  const server = createServer((request, response) => {
+    response.setHeader('content-type', 'application/json')
+    response.end(
+      JSON.stringify({
+        endpoint: `${origin}/api/v1/ingest`,
+        uploadToken: 'new-token',
+        deviceId: 'dev',
+        installationId: 'inst',
+        timezone: 'UTC'
+      })
+    )
+  })
+  let origin
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
+  origin = `http://127.0.0.1:${server.address().port}`
+  try {
+    const configPath = join(directory, 'config.json')
+    writeFileSync(configPath, 'null')
+    const result = await runSetupCli(
+      [
+        '--base-url',
+        origin,
+        '--pairing-code',
+        'tb_pair_null_config',
+        '--skip-collector',
+        '--skip-schedule',
+        '--skip-initial-sync',
+        '--skip-hook'
+      ],
+      { PATH: process.env.PATH, TOKENBOARD_CONFIG_DIR: directory }
+    )
+    assert.equal(result.status, 0, result.stderr)
+    assert.doesNotMatch(result.stderr, /TypeError/)
+    const written = JSON.parse(readFileSync(configPath, 'utf8'))
+    assert.equal(written.servers[origin].uploadToken, 'new-token')
+  } finally {
+    server.close()
+    rmSync(directory, { recursive: true, force: true })
+  }
+})
+
+// A saved profile entry that is null is treated as absent for the install
+// options, so pairing completes without a TypeError after the code is spent.
+test('setup treats a null saved profile entry as absent', async () => {
+  const directory = mkdtempSync(join(tmpdir(), 'tokenboard-setup-null-profile-'))
+  const server = createServer((request, response) => {
+    response.setHeader('content-type', 'application/json')
+    response.end(
+      JSON.stringify({
+        endpoint: `${origin}/api/v1/ingest`,
+        uploadToken: 'new-token',
+        deviceId: 'dev',
+        installationId: 'inst',
+        timezone: 'UTC'
+      })
+    )
+  })
+  let origin
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
+  origin = `http://127.0.0.1:${server.address().port}`
+  try {
+    const configPath = join(directory, 'config.json')
+    writeFileSync(configPath, JSON.stringify({ servers: { [origin]: null } }))
+    const result = await runSetupCli(
+      [
+        '--base-url',
+        origin,
+        '--pairing-code',
+        'tb_pair_null_profile',
+        '--skip-collector',
+        '--skip-schedule',
+        '--skip-initial-sync',
+        '--skip-hook'
+      ],
+      { PATH: process.env.PATH, TOKENBOARD_CONFIG_DIR: directory }
+    )
+    assert.equal(result.status, 0, result.stderr)
+    assert.doesNotMatch(result.stderr, /TypeError/)
+    const written = JSON.parse(readFileSync(configPath, 'utf8'))
+    assert.equal(written.servers[origin].uploadToken, 'new-token')
+  } finally {
+    server.close()
+    rmSync(directory, { recursive: true, force: true })
+  }
+})
+
 // A malformed root endpoint would make the profile write throw only after
 // the pairing code is spent, so the preflight refuses it first — and the
 // message must not echo the value (an endpoint can carry userinfo).
