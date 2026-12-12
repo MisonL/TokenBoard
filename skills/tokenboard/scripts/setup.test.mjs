@@ -642,6 +642,9 @@ test('setup refuses a malformed legacy endpoint before pairing', async () => {
     assert.equal(result.status, 1)
     assert.match(result.stderr, /endpoint is not a valid URL/)
     assert.doesNotMatch(result.stderr, /secret/)
+    // The preflight's one-line contract: an uncaught throw would print a Node
+    // stack (file://..., "at savedTargetProfile") instead of this line.
+    assert.doesNotMatch(result.stderr, /file:\/\/|at savedTargetProfile|node:internal/)
     assert.equal(requests, 0)
     assert.equal(readFileSync(configPath, 'utf8'), fixture)
   } finally {

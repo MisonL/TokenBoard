@@ -81,8 +81,8 @@ const useDeviceLink = shouldUseDeviceLink(flags)
 // no token, i.e. a device that needs re-pairing) still decides the client the paired
 // install will run with. The same preflight turns a git-mode resolution into the
 // retirement error (issue #59) — also before the code is spent.
-const targetProfileObject = savedTargetProfile(currentConfig, serverOrigin)
 try {
+  const targetProfileObject = savedTargetProfile(currentConfig, serverOrigin)
   const setupClientType = resolveSetupClientType({ flags, env: process.env, profile: targetProfileObject })
   assertReleaseInputs({ flags, clientType: setupClientType, env: process.env })
   if (setupClientType === 'git') {
