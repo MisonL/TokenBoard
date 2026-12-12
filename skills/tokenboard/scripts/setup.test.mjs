@@ -604,6 +604,55 @@ test('every setup CLI case skips the install phases', () => {
   }
 })
 
+// A legacy root-only config (endpoint and credentials at the root, no servers
+// map) is projected onto its own origin by the profile write, so its root-level
+// clientType "git" must be judged by the pre-pairing gate too — otherwise setup
+// consumes the code, writes the profile, and the refusal only surfaces on the
+// next sync.
+test('setup refuses a legacy root-only git config before pairing', async () => {
+  const directory = mkdtempSync(join(tmpdir(), 'tokenboard-setup-legacy-root-git-'))
+  let requests = 0
+  const server = createServer((request, response) => {
+    requests += 1
+    response.setHeader('content-type', 'application/json')
+    response.end('{}')
+  })
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
+  const { port } = server.address()
+  const origin = `http://127.0.0.1:${port}`
+  try {
+    const configPath = join(directory, 'config.json')
+    const fixture = JSON.stringify({
+      endpoint: `${origin}/api/v1/ingest`,
+      uploadToken: 'legacy-token',
+      clientType: 'git',
+      timezone: 'UTC'
+    })
+    writeFileSync(configPath, fixture)
+    const result = await runSetupCli(
+      [
+        '--base-url',
+        origin,
+        '--pairing-code',
+        'tb_pair_legacy_root',
+        '--skip-collector',
+        '--skip-schedule',
+        '--skip-initial-sync',
+        '--skip-hook'
+      ],
+      { PATH: process.env.PATH, TOKENBOARD_CONFIG_DIR: directory }
+    )
+    assert.equal(result.status, 1)
+    assert.match(result.stderr, /recorded clientType/)
+    assert.match(result.stderr, /--to-binary/)
+    assert.equal(requests, 0)
+    assert.equal(readFileSync(configPath, 'utf8'), fixture)
+  } finally {
+    server.close()
+    rmSync(directory, { recursive: true, force: true })
+  }
+})
+
 // The git client is retired (issue #59): setup refuses it before the pairing
 // code is spent, whichever shape named it. The request counter proves the
 // refusal happens before the pairing call.

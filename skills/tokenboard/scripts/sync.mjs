@@ -1041,6 +1041,10 @@ export function buildSyncInvocation({
 // flips the recorded clientType), and this run should collect on the client it
 // just installed instead of failing and only self-healing on the next tick.
 // When nothing changed, the retirement error carries the migration steps.
+//
+// The rebuild uses the environment the caller built the invocation with; the
+// CLI builds with the process environment, so the default below matches it.
+// Injected callers (tests) pass their own env and get that env back.
 export function resolveRuntimeClient({
   flags = {},
   invocation,

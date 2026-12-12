@@ -80,8 +80,7 @@ const useDeviceLink = shouldUseDeviceLink(flags)
 // no token, i.e. a device that needs re-pairing) still decides the client the paired
 // install will run with. The same preflight turns a git-mode resolution into the
 // retirement error (issue #59) — also before the code is spent.
-const targetProfile = currentConfig?.servers?.[serverOrigin]
-const targetProfileObject = targetProfile && typeof targetProfile === 'object' ? targetProfile : {}
+const targetProfileObject = savedTargetProfile(currentConfig, serverOrigin)
 try {
   const setupClientType = resolveSetupClientType({ flags, env: process.env, profile: targetProfileObject })
   assertReleaseInputs({ flags, clientType: setupClientType, env: process.env })
@@ -268,6 +267,26 @@ const installFlags = {
   ...flags,
   ...(installOptions.repoUrl ? { 'repo-url': installOptions.repoUrl } : {}),
   ...(installOptions.repoRef ? { 'repo-ref': installOptions.repoRef } : {})
+}
+
+// savedTargetProfile resolves the profile this run will install for. A
+// server-shaped config answers from its servers map. A legacy root-only config
+// (endpoint and credentials at the root, no servers map) is projected onto its
+// own origin by the profile write (serverProfilesWithLegacyRoot in config.mjs),
+// so the preflight must judge that same projection — otherwise a root-level
+// clientType: "git" or a pinned source stays invisible here and setup pairs
+// before the retirement gate can fire.
+function savedTargetProfile(config, serverOrigin) {
+  const saved = config?.servers?.[serverOrigin]
+  if (saved && typeof saved === 'object') return saved
+  if (config?.activeServer || config?.servers || !config?.endpoint) return {}
+  let legacyOrigin = null
+  try {
+    legacyOrigin = serverOriginFromEndpoint(config.endpoint)
+  } catch {
+    return {}
+  }
+  return legacyOrigin === serverOrigin ? config : {}
 }
 
 function reusableServerProfile(config, serverOrigin) {
