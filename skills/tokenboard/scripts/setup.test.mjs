@@ -604,6 +604,58 @@ test('every setup CLI case skips the install phases', () => {
   }
 })
 
+// The write path lays the saved profile over the legacy root projection; a
+// saved profile that merely lacks clientType must not shadow the root's git
+// value in the preflight either.
+test('setup composes the legacy root under a field-sparse saved profile', async () => {
+  const directory = mkdtempSync(join(tmpdir(), 'tokenboard-setup-root-under-saved-'))
+  let requests = 0
+  const server = createServer((request, response) => {
+    requests += 1
+    response.setHeader('content-type', 'application/json')
+    response.end('{}')
+  })
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
+  const { port } = server.address()
+  const origin = `http://127.0.0.1:${port}`
+  try {
+    const configPath = join(directory, 'config.json')
+    const fixture = JSON.stringify({
+      endpoint: `${origin}/api/v1/ingest`,
+      uploadToken: 'legacy-token',
+      clientType: 'git',
+      timezone: 'UTC',
+      servers: {
+        [origin]: {
+          uploadToken: 'legacy-token',
+          timezone: 'UTC'
+        }
+      }
+    })
+    writeFileSync(configPath, fixture)
+    const result = await runSetupCli(
+      [
+        '--base-url',
+        origin,
+        '--pairing-code',
+        'tb_pair_root_under_saved',
+        '--skip-collector',
+        '--skip-schedule',
+        '--skip-initial-sync',
+        '--skip-hook'
+      ],
+      { PATH: process.env.PATH, TOKENBOARD_CONFIG_DIR: directory }
+    )
+    assert.equal(result.status, 1)
+    assert.match(result.stderr, /recorded clientType/)
+    assert.equal(requests, 0)
+    assert.equal(readFileSync(configPath, 'utf8'), fixture)
+  } finally {
+    server.close()
+    rmSync(directory, { recursive: true, force: true })
+  }
+})
+
 // The preflight judges the legacy projection with the same predicate the
 // profile write uses (hasActiveServerProfile): a dangling activeServer with no
 // servers map is not a server-shaped config, so the root projection still

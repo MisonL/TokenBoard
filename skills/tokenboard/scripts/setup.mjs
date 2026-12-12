@@ -279,15 +279,20 @@ const installFlags = {
 // before the retirement gate can fire.
 function savedTargetProfile(config, serverOrigin) {
   const saved = config?.servers?.[serverOrigin]
-  if (saved && typeof saved === 'object') return saved
-  if (hasActiveServerProfile(config) || !config?.endpoint) return {}
+  const savedObject = saved && typeof saved === 'object' ? saved : {}
+  if (hasActiveServerProfile(config) || !config?.endpoint) return savedObject
   let legacyOrigin = null
   try {
     legacyOrigin = serverOriginFromEndpoint(config.endpoint)
   } catch {
-    return {}
+    return savedObject
   }
-  return legacyOrigin === serverOrigin ? config : {}
+  if (legacyOrigin !== serverOrigin) return savedObject
+  // serverProfilesWithLegacyRoot composes {...root, ...servers[origin]}, and
+  // the profile write builds on that composition; the preflight judges the
+  // same object, so a root-level clientType or pin is never shadowed by a
+  // saved profile that merely lacks the field.
+  return { ...config, ...savedObject }
 }
 
 function reusableServerProfile(config, serverOrigin) {
