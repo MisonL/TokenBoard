@@ -281,11 +281,14 @@ function savedTargetProfile(config, serverOrigin) {
   const saved = config?.servers?.[serverOrigin]
   const savedObject = saved && typeof saved === 'object' ? saved : {}
   if (hasActiveServerProfile(config) || !config?.endpoint) return savedObject
-  let legacyOrigin = null
+  let legacyOrigin
   try {
     legacyOrigin = serverOriginFromEndpoint(config.endpoint)
   } catch {
-    return savedObject
+    // The profile write parses this same endpoint, so a malformed value would
+    // throw after the pairing code is spent. Refuse before pairing instead;
+    // the value is not echoed (an endpoint can carry userinfo).
+    throw new Error('TokenBoard config endpoint is not a valid URL; fix or remove the config, then retry.')
   }
   if (legacyOrigin !== serverOrigin) return savedObject
   // serverProfilesWithLegacyRoot composes {...root, ...servers[origin]}, and
